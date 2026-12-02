@@ -25,12 +25,12 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{CursorIcon, Window, WindowId};
 
 use zouwu_core::geom::Point;
-use zouwu_core::launcher::Program;
+use zouwu_core::launcher::{CustomCommand, Program};
 use zouwu_core::theme::Theme;
 
 use crate::history::{
     accepts_typing, clear_button, draw_search, layout, palette, row_at, scroll_from_wheel,
-    search_edit, search_inner, selected_entry, Layout, Search, SearchEdit, ROW_H,
+    search_edit, search_inner, Layout, Search, SearchEdit, ROW_H,
 };
 use crate::linefield::{self, LineField};
 use crate::presenter::{create_soft, Presenter};
@@ -39,10 +39,42 @@ use crate::widget::{Painter, Rect, Weight};
 /// 程序路径那一列占的宽度（右侧淡字）。
 const SUB_W: f32 = 150.0;
 
+/// 一条自定义指令最多等多久（ADR-077）。
+///
+/// 脚本是在 UI 线程上调用的：超过这个时间就先不给结果，不能让搜索框僵住。
+const CUSTOM_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// 列表里的一行：自定义指令的结果，或者 `programs` 里的一个下标。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Custom,
+    Program(usize),
+}
+
+/// 自定义指令的输出（列表的第一条）。
+pub struct CustomItem {
+    /// 触发它的关键词（右侧淡字，告诉用户这条是怎么来的）。
+    pub keyword: String,
+    /// 命令的 stdout；出错时是错误信息（总比什么都不显示好）。
+    pub text: String,
+}
+
+/// 把检索结果排成行：自定义指令命中时它永远在第一条（ADR-077）。
+pub fn rows(hits: Vec<usize>, has_custom: bool) -> Vec<Row> {
+    let mut out = Vec::with_capacity(hits.len() + 1);
+    if has_custom {
+        out.push(Row::Custom);
+    }
+    out.extend(hits.into_iter().map(Row::Program));
+    out
+}
+
 /// 窗口对宿主说的话。
 pub enum Outcome {
     /// 打开这个程序（宿主负责 spawn，失败时它才知道该弹哪个窗）。
     Launch(Program),
+    /// 把自定义指令的输出放进剪贴板（宿主负责，UI 层不碰剪贴板）。
+    Copy(String),
     Close,
 }
 
@@ -52,6 +84,10 @@ pub struct LauncherWindow {
     pixmap: Option<Pixmap>,
     theme: Theme,
     programs: Vec<Program>,
+    /// 配置里的自定义指令（`config.toml` 的 `[[launcher.commands]]`）。
+    commands: Vec<CustomCommand>,
+    /// 当前查询命中的那条指令跑出来的结果；`None` = 没命中 / 输出为空。
+    custom: Option<CustomItem>,
     /// 选中项在**筛后列表**里的下标（不是 `programs` 下标，也不是屏幕行）。
     selected: usize,
     scroll: usize,
@@ -78,6 +114,7 @@ impl LauncherWindow {
     pub fn new(
         event_loop: &ActiveEventLoop,
         programs: Vec<Program>,
+        commands: Vec<CustomCommand>,
         theme: Theme,
         title: String,
         placeholder: String,
@@ -113,6 +150,8 @@ impl LauncherWindow {
             pixmap: None,
             theme,
             programs,
+            commands,
+            custom: None,
             selected: 0,
             scroll: 0,
             hover: None,
@@ -160,10 +199,12 @@ impl LauncherWindow {
     }
 
     /// 重新展示（窗口复用，不是重建）。清单每次都重扫：用户可能刚装了个程序。
-    pub fn show(&mut self, programs: Vec<Program>) {
+    pub fn show(&mut self, programs: Vec<Program>, commands: Vec<CustomCommand>) {
         self.opened_at = Instant::now();
         self.search.set("");
         self.programs = programs;
+        self.commands = commands;
+        self.custom = None;
         self.selected = 0;
         self.scroll = 0;
         self.hover = None;
@@ -186,8 +227,35 @@ impl LauncherWindow {
         self.visible().len()
     }
 
-    fn visible(&self) -> Vec<usize> {
-        zouwu_core::launcher::search(&self.programs, self.search.text())
+    fn visible(&self) -> Vec<Row> {
+        rows(
+            zouwu_core::launcher::search(&self.programs, self.search.text()),
+            self.custom.is_some(),
+        )
+    }
+
+    /// 查询变了就算一次自定义指令：只有关键词**整个词**相等才 spawn。
+    ///
+    /// 不在 `redraw` 里做：那里每帧都会被叫到，一帧一个进程谁也受不了。
+    fn refresh_custom(&mut self) {
+        let found = zouwu_core::launcher::custom_match(&self.commands, self.search.text()).cloned();
+        self.custom = found.map(|cmd| {
+            let text = match zouwu_platform::launch::capture(&cmd.command, CUSTOM_TIMEOUT) {
+                Ok(text) => text,
+                Err(err) => {
+                    log::warn!("launcher: custom `{}` failed: {err}", cmd.keyword);
+                    err
+                }
+            };
+            CustomItem {
+                keyword: cmd.keyword,
+                text,
+            }
+        });
+        // 空输出当作没命中：画一行空白比什么都不画更让人摸不着头脑。
+        if self.custom.as_ref().is_some_and(|c| c.text.is_empty()) {
+            self.custom = None;
+        }
     }
 
     fn clamp_selection(&mut self) {
@@ -241,6 +309,7 @@ impl LauncherWindow {
     fn after_query_change(&mut self) {
         self.selected = 0;
         self.scroll = 0;
+        self.refresh_custom();
         self.update_ime_area();
         self.window.request_redraw();
     }
@@ -348,11 +417,15 @@ impl LauncherWindow {
 
     fn launch_selected(&mut self) -> Vec<Outcome> {
         let visible = self.visible();
-        let Some(index) = selected_entry(&visible, self.selected) else {
-            return Vec::new();
-        };
-        match self.programs.get(index) {
-            Some(program) => vec![Outcome::Launch(program.clone()), Outcome::Close],
+        match visible.get(self.selected) {
+            Some(Row::Custom) => match self.custom.as_ref() {
+                Some(item) => vec![Outcome::Copy(item.text.clone()), Outcome::Close],
+                None => Vec::new(),
+            },
+            Some(Row::Program(index)) => match self.programs.get(*index) {
+                Some(program) => vec![Outcome::Launch(program.clone()), Outcome::Close],
+                None => Vec::new(),
+            },
             None => Vec::new(),
         }
     }
@@ -402,6 +475,7 @@ impl LauncherWindow {
                 placeholder: &self.placeholder,
                 footer: &self.footer_help,
                 empty,
+                custom: self.custom.as_ref(),
             },
         );
         if let Err(err) = self.presenter.present(pixmap) {
@@ -645,13 +719,15 @@ pub struct View<'a> {
     pub placeholder: &'a str,
     pub footer: &'a str,
     pub empty: &'a str,
+    /// 自定义指令的输出（有它才会出现 `Row::Custom` 那一行）。
+    pub custom: Option<&'a CustomItem>,
 }
 
-/// `visible` 是筛后的 `programs` 下标序列：画的是它，选中/滚动也是对它的下标。
+/// `visible` 是排好的行：画的是它，选中/滚动也是对它的下标。
 pub fn draw(
     pixmap: &mut Pixmap,
     programs: &[Program],
-    visible: &[usize],
+    visible: &[Row],
     layout: &Layout,
     theme: &Theme,
     view: View<'_>,
@@ -682,11 +758,19 @@ pub fn draw(
     }
     for (row, rect) in layout.rows.iter().enumerate() {
         let row_index = row + view.scroll;
-        let Some(index) = visible.get(row_index).copied() else {
+        let Some(entry) = visible.get(row_index).copied() else {
             break;
         };
-        let Some(program) = programs.get(index) else {
-            break;
+        // 标题 + 右侧淡字：程序用「名字 / 所在文件夹」，自定义指令用「输出 / 关键词」。
+        let (title, sub, custom) = match entry {
+            Row::Custom => match view.custom {
+                Some(item) => (item.text.clone(), item.keyword.clone(), true),
+                None => break,
+            },
+            Row::Program(index) => match programs.get(index) {
+                Some(program) => (program.name.clone(), folder_label(&program.path), false),
+                None => break,
+            },
         };
         let selected = row_index == view.selected;
         if selected {
@@ -696,23 +780,17 @@ pub fn draw(
         }
         let inner = rect.inset(10.0, 6.0);
         // 右侧先占地：中间的名字用"行宽 - 路径列宽"去截断，反过来会把路径挤没。
-        let folder = folder_label(&program.path);
         let name_rect = Rect::new(inner.x, inner.y, inner.w - SUB_W, inner.h);
-        let name = p.truncate(&program.name, 12.5, name_rect.w);
-        p.text_in(
-            &name,
-            name_rect,
-            12.5,
-            if selected {
-                pal.text
-            } else {
-                pal.text.with_alpha(0.86)
-            },
-            Weight::Regular,
-        );
-        if !folder.is_empty() {
-            let sub = Rect::new(inner.right() - SUB_W + 8.0, inner.y, SUB_W - 8.0, inner.h);
-            p.text_right(&folder, sub, 11.0, pal.dim, Weight::Regular);
+        let name = p.truncate(&title, 12.5, name_rect.w);
+        let color = match (custom, selected) {
+            (true, _) => pal.accent,
+            (false, true) => pal.text,
+            (false, false) => pal.text.with_alpha(0.86),
+        };
+        p.text_in(&name, name_rect, 12.5, color, Weight::Regular);
+        if !sub.is_empty() {
+            let sub_rect = Rect::new(inner.right() - SUB_W + 8.0, inner.y, SUB_W - 8.0, inner.h);
+            p.text_right(&sub, sub_rect, 11.0, pal.dim, Weight::Regular);
         }
     }
     p.clear_clip();
@@ -770,19 +848,34 @@ mod tests {
     }
 
     #[test]
+    fn custom_row_comes_first() {
+        assert_eq!(
+            rows(vec![3, 1], true),
+            vec![Row::Custom, Row::Program(3), Row::Program(1)]
+        );
+        assert_eq!(rows(vec![3], false), vec![Row::Program(3)]);
+        assert!(rows(Vec::new(), false).is_empty());
+    }
+
+    #[test]
     fn draw_produces_pixels_offline() {
         // 本机截不了屏：靠离屏出图确认这一帧真的画出了东西（不是一片空底）。
         let programs = sample();
-        let visible = zouwu_core::launcher::search(&programs, "");
+        let visible = rows(zouwu_core::launcher::search(&programs, ""), false);
         let l = layout(visible.len());
         let scale = 1.0;
         let mut pixmap = Pixmap::new((l.size.0 * scale) as u32, (l.size.1 * scale) as u32).unwrap();
         let theme = Theme::fallback();
         let search = Search::default();
+        let custom = CustomItem {
+            keyword: "pw".into(),
+            text: "Xk9#mQ2v".into(),
+        };
+        let custom_rows = rows(zouwu_core::launcher::search(&programs, ""), true);
         draw(
             &mut pixmap,
             &programs,
-            &visible,
+            &custom_rows,
             &l,
             &theme,
             View {
@@ -794,6 +887,7 @@ mod tests {
                 placeholder: "搜索程序",
                 footer: "",
                 empty: "",
+                custom: Some(&custom),
             },
         );
         assert!(pixmap.pixels().iter().any(|px| px.alpha() != 0));

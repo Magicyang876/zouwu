@@ -14,6 +14,12 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// 不弹黑色控制台窗口。0x0800_0000 = CREATE_NO_WINDOW。
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// 跑一条命令。返回 `Err` 时调用方应该弹窗告诉用户（托盘工具没人看日志）。
 pub fn run(command: &str) -> Result<(), String> {
@@ -64,7 +70,8 @@ pub fn run(command: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{capture, run};
+    use std::time::Duration;
 
     #[test]
     fn empty_command_is_a_no_op() {
@@ -72,4 +79,76 @@ mod tests {
         assert!(run("").is_ok());
         assert!(run("   ").is_ok());
     }
+
+    #[test]
+    fn capture_returns_stdout_and_gives_up_on_timeout() {
+        assert_eq!(
+            capture("echo zouwu", Duration::from_secs(10)).unwrap(),
+            "zouwu"
+        );
+        assert!(capture("", Duration::from_secs(1)).is_err());
+        // 卡住的脚本：超时返回，不会把启动器的 UI 线程一起带走。
+        let start = std::time::Instant::now();
+        assert!(capture("ping -n 20 127.0.0.1", Duration::from_millis(200)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(5));
+        // 命令失败时给的是 stderr，而不是空串。
+        assert!(
+            !capture("zouwu-definitely-not-a-command", Duration::from_secs(10))
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+/// 跑一条命令，**等它的 stdout**（启动器的自定义指令，ADR-077）。
+///
+/// 在单独的线程里跑 + `recv_timeout`：脚本卡死时 UI 只是这一条结果不出来，
+/// 不会冻住整个搜索框。超时后那条子进程不会被杀（拿不到句柄），它自己跑完就没了。
+/// ponytail: 不杀超时的子进程；要长跑的脚本别挂到启动器上。
+pub fn capture(command: &str, timeout: Duration) -> Result<String, String> {
+    let raw = command.trim();
+    if raw.is_empty() {
+        return Err("empty command".to_string());
+    }
+    let (tx, rx) = mpsc::channel();
+    let owned = raw.to_string();
+    std::thread::spawn(move || {
+        // stdout 空就拿 stderr：PS 5.1 的报错走 stderr，丢掉它用户只会看到一行空白。
+        let out = capture_child(&owned).output().map(|out| {
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if stdout.is_empty() {
+                String::from_utf8_lossy(&out.stderr).trim().to_string()
+            } else {
+                stdout
+            }
+        });
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(text)) => Ok(text),
+        Ok(Err(err)) => Err(format!("{raw}: {err}")),
+        Err(_) => Err(format!("{raw}: timeout {} ms", timeout.as_millis())),
+    }
+}
+
+fn capture_child(command: &str) -> Command {
+    let direct = Path::new(command);
+    let mut cmd = if direct.is_file() {
+        Command::new(direct)
+    } else {
+        let mut cmd = Command::new(if cfg!(windows) { "cmd.exe" } else { "sh" });
+        cmd.arg(if cfg!(windows) { "/C" } else { "-c" })
+            .arg(command);
+        cmd
+    };
+    // stdin 丢掉：脚本不该抢键盘。stderr 收下来：stdout 空时退回去当结果。
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }

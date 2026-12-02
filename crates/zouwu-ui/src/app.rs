@@ -2543,18 +2543,21 @@ impl App {
             return;
         }
         let programs = zouwu_platform::programs::installed(&self.config.launcher.dirs);
+        let commands = self.config.launcher.commands.clone();
         log::info!(
-            "app: open launcher ({} programs, was open: {})",
+            "app: open launcher ({} programs, {} custom commands, was open: {})",
             programs.len(),
+            commands.len(),
             self.launcher.is_some()
         );
         if let Some(window) = self.launcher.as_mut() {
-            window.show(programs);
+            window.show(programs, commands);
             return;
         }
         let window = LauncherWindow::new(
             event_loop,
             programs,
+            commands,
             self.theme.clone(),
             self.i18n.t("launcher.title"),
             self.i18n.t("launcher.search"),
@@ -2612,6 +2615,7 @@ impl App {
         log::trace!("app: launcher event {event:?}");
         let mut close = false;
         let mut launch = None;
+        let mut copy = None;
         {
             let Some(window) = self.launcher.as_mut() else {
                 return;
@@ -2623,12 +2627,26 @@ impl App {
                         launch = Some(program);
                         close = true;
                     }
+                    LauncherOutcome::Copy(text) => {
+                        log::info!(
+                            "launcher: copy {} chars from custom command",
+                            text.chars().count()
+                        );
+                        copy = Some(text);
+                        close = true;
+                    }
                     LauncherOutcome::Close => close = true,
                 }
             }
         }
         if close {
             self.close_launcher();
+        }
+        if let Some(text) = copy {
+            // 剪贴板失败也只能记日志：这时候窗已经关了，弹窗去说“没复制到”太吵。
+            if !zouwu_platform::clipboard::set_text(&text) {
+                log::warn!("launcher: copy to clipboard failed");
+            }
         }
         if let Some(program) = launch {
             if let Err(err) = zouwu_platform::programs::open(&program.path) {

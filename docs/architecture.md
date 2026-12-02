@@ -21,19 +21,19 @@
 │    skin_menu.rs   右键形象菜单（真窗口，不是 TrackPopupMenu）      │
 │    settings*.rs   设置面板（第二个窗，五页）                       │
 │    history.rs     剪贴板历史窗      linefield.rs  单行编辑控件     │
-│    launcher.rs    启动器窗（搜开始菜单，与 history.rs 共用骨架）     │
+│    launcher.rs    启动器窗（搜开始菜单 + 自定义指令，与 history.rs 共用骨架） │
 │    present*.rs    呈现后端（分层窗口 / 实验性 wgpu）               │
 │    text.rs icon.rs thumb.rs report.rs watchdog.rs                  │
 ├──────────────────────────────────────────────────────────────────┤
 │  zouwu-core       领域层：**零 Win32，可以在任何平台跑测试**       │
 │    geom anim ring config theme skin action hotkey history qr drag  │
-│    launcher       启动器检索与排序（纯函数）                      │
+│    launcher       启动器检索与排序、自定义指令匹配（纯函数）      │
 ├──────────────────────────────────────────────────────────────────┤
 │  zouwu-platform   平台能力（每个都有 *_stub.rs 的占位实现）        │
 │    layer 分层窗口  clipboard 剪贴板  hotkey 全局热键  tray 托盘    │
 │    eyecare 护眼遮罩  altdrag Alt 拖动  screen 截屏  dialogs 对话框 │
 │    text_gdi 文字  assets 内置素材  skinpack .zwskin  install 注册表│
-│    programs 开始菜单扫描（搜本机程序）                               │
+│    programs 开始菜单扫描（搜本机程序）  launch 跑命令 / 抓输出    │
 │    logging 日志  single_instance 单实例  autostart 开机启动        │
 ├──────────────────────────────────────────────────────────────────┤
 │  iconres          手写 COFF `.rsrc` 段（gnu 工具链下嵌 exe 图标）  │

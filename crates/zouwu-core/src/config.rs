@@ -88,6 +88,12 @@ pub struct LauncherCfg {
     ///
     /// 填目录，别填文件。绿色软件、桌面上的快捷方式、自建的工具夹都靠它。
     pub dirs: Vec<String>,
+    /// 自定义指令：输入关键词就跑一段命令，输出显示为第一条（ADR-077）。
+    ///
+    /// `skip_serializing_if`：空表时不写进配置文件——否则存出来的 `commands = []`
+    /// 会和用户手写的 `[[launcher.commands]]` 撞成 `duplicate key`（实测踩过）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<crate::launcher::CustomCommand>,
 }
 
 impl Default for LauncherCfg {
@@ -96,6 +102,7 @@ impl Default for LauncherCfg {
             enabled: true,
             hotkey: "Ctrl+Alt+Space".to_string(),
             dirs: Vec::new(),
+            commands: Vec::new(),
         }
     }
 }
@@ -696,6 +703,24 @@ mod tests {
         let back = Config::from_toml(&text).expect("parse");
         assert_eq!(back.interaction.hover_delay_ms, 150);
         assert_eq!(back.ring.radius, 112.0);
+    }
+
+    /// 默认配置落盘时不能有 `commands = []`：它会和用户手写的 `[[launcher.commands]]`
+    /// 撞成 `duplicate key`，整个配置被打回默认（实测踩过）。
+    #[test]
+    fn empty_launcher_commands_are_not_written_out() {
+        let text = Config::default().to_toml();
+        assert!(!text.contains("commands = []"), "空表不该落盘：\n{text}");
+        // 用户手写的表数组能正常解析
+        let mut cfg = Config::default();
+        cfg.launcher.commands.push(crate::launcher::CustomCommand {
+            keyword: "pw".to_string(),
+            command: "echo hi".to_string(),
+        });
+        let text = cfg.to_toml();
+        assert!(text.contains("[[launcher.commands]]"), "\n{text}");
+        let back = Config::from_toml(&text).expect("parse");
+        assert_eq!(back.launcher.commands, cfg.launcher.commands);
     }
 
     #[test]

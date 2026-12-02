@@ -69,6 +69,10 @@ that only write a log line, that was a deliberate cull.
   path. Type to filter (space = AND), `↑`/`↓` to pick, `Enter` to start it. Rescanned on every
   open, so a just-installed app shows up immediately. Add `[launcher] dirs` to search extra
   folders (portable tools, your own shortcut stash) on top of the Start Menu.
+- **Launcher custom commands** — `[[launcher.commands]]` in `config.toml` binds a keyword to a
+  script: typing it runs the script and shows its output as the *first* row above the normal
+  matches; `Enter` copies that text and closes. `pw` → a fresh password, `date` → today's date,
+  whatever `cmd /C` can print.
 - **Custom command bubbles** — add a bubble that runs any program/command; per-bubble global
   hotkeys; reorder and disable items independently.
 
@@ -209,6 +213,17 @@ limit = 100
 enabled = true
 hotkey = "Ctrl+Alt+Space" # no UI row for this one; edit it here
 dirs = ["D:\\Tools"]        # extra folders to pick .lnk shortcuts from (recursive, 6 deep)
+
+# One entry = one keyword. Typing it runs the command; its stdout becomes the first row
+# (Enter copies it). Matching is on the whole first word, case-insensitive.
+# The command goes through `cmd /C`, so no `|`, `"`, `$` or `%` — put anything fancier in
+# a .cmd/.ps1 file and point `command` at it (a file path is spawned directly).
+[[launcher.commands]]
+keyword = "pw"
+command = "powershell -NoProfile -Command [Convert]::ToBase64String([guid]::NewGuid().ToByteArray()).Substring(0,16)"
+[[launcher.commands]]
+keyword = "date"
+command = "powershell -NoProfile -Command Get-Date -Format yyyy-MM-dd"
 
 [interaction]
 hover_delay_ms = 150

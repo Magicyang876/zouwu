@@ -18,6 +18,32 @@
 //! 多个关键词取"与"（每个都要命中），分数相加。同分时短名字优先：
 //! 搜 `code` 时 `Code` 该排在 `Code::Blocks` 前面。
 
+use serde::{Deserialize, Serialize};
+
+/// 一条**自定义指令**：在启动器里输入 `keyword`，就跑 `command`，
+/// 把它的 stdout 当作列表的第一条（ADR-077）。
+///
+/// 关键词只认第一个词，且必须**完全相等**：`pw` 会跑，`pws` 不会。
+/// 这样「搜程序」与「跑指令」不会抢同一批输入——不然输入 `p` 就 spawn 一个
+/// 进程，敲字时会一顿一顿的。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomCommand {
+    /// 触发词（大小写不敏感）。
+    pub keyword: String,
+    /// 命令行，跑法与气泡球的命令一致（`cmd /C`，Windows 下不开控制台窗）。
+    pub command: String,
+}
+
+/// 命中的那条自定义指令（`keyword` 是 `query` 的第一个词）。
+pub fn custom_match<'a>(commands: &'a [CustomCommand], query: &str) -> Option<&'a CustomCommand> {
+    let first = query.split_whitespace().next()?;
+    commands.iter().find(|cmd| {
+        let keyword = cmd.keyword.trim();
+        !keyword.is_empty() && keyword.eq_ignore_ascii_case(first)
+    })
+}
+
 /// 本机已安装的一个程序。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
@@ -193,6 +219,29 @@ mod tests {
     fn subsequence_requires_order() {
         assert!(subsequence("wechat", "wct"));
         assert!(!subsequence("wechat", "ctw"));
+    }
+
+    #[test]
+    fn custom_command_hits_on_the_first_word_only() {
+        let commands = vec![CustomCommand {
+            keyword: "PW".into(),
+            command: "echo hi".into(),
+        }];
+        assert!(custom_match(&commands, "pw").is_some());
+        // 多余的文字不影响：`pw 20` 还是同一条。
+        assert!(custom_match(&commands, "pw 20").is_some());
+        // 关键词必须整个词相等，不做前缀。
+        assert!(custom_match(&commands, "pws").is_none());
+        assert!(custom_match(&commands, "").is_none());
+    }
+
+    #[test]
+    fn custom_command_ignores_blank_keywords() {
+        let commands = vec![CustomCommand {
+            keyword: "  ".into(),
+            command: "echo hi".into(),
+        }];
+        assert!(custom_match(&commands, "  ").is_none());
     }
 
     #[test]
