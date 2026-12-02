@@ -1702,11 +1702,9 @@ pub fn watch_showing_desktop() {
                     log::warn!("showing-desktop: bad match rule");
                     return;
                 };
-                let Ok(mut matched) = zbus::blocking::MessageIterator::for_match_rule(
-                    rule,
-                    &conn,
-                    Some(8),
-                ) else {
+                let Ok(mut matched) =
+                    zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(8))
+                else {
                     log::warn!("showing-desktop: match rule rejected");
                     return;
                 };

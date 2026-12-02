@@ -51,9 +51,12 @@ fn roots() -> Vec<PathBuf> {
     let system = std::env::var("XDG_DATA_DIRS")
         .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
     let mut out = Vec::new();
-    let bases = user
-        .into_iter()
-        .chain(system.split(':').filter(|dir| !dir.is_empty()).map(PathBuf::from));
+    let bases = user.into_iter().chain(
+        system
+            .split(':')
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from),
+    );
     for base in bases {
         let path = base.join("applications");
         if path.is_dir() {
@@ -340,14 +343,20 @@ mod tests {
     #[cfg(not(target_os = "windows"))]
     #[test]
     fn parse_desktop_takes_name_and_exec() {
-        let text = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=/usr/lib/firefox/firefox %u\n\
+        let text =
+            "[Desktop Entry]\nType=Application\nName=Firefox\nExec=/usr/lib/firefox/firefox %u\n\
                     # 注释\n[Desktop Action new-window]\nName=New Window\n";
         assert_eq!(
             parse_desktop(text),
-            Some(("Firefox".to_string(), "/usr/lib/firefox/firefox".to_string()))
+            Some((
+                "Firefox".to_string(),
+                "/usr/lib/firefox/firefox".to_string()
+            ))
         );
         assert_eq!(
-            parse_desktop("[Desktop Entry]\nType=Application\nName=Hidden\nExec=h\nNoDisplay=true\n"),
+            parse_desktop(
+                "[Desktop Entry]\nType=Application\nName=Hidden\nExec=h\nNoDisplay=true\n"
+            ),
             None
         );
         assert_eq!(
@@ -366,7 +375,11 @@ mod tests {
         let entry = "[Desktop Entry]\nType=Application\nName=";
         let exec = "\nExec=";
         let tail = " %F\n";
-        fs::write(root.join("Firefox.desktop"), format!("{entry}Firefox{exec}firefox{tail}")).unwrap();
+        fs::write(
+            root.join("Firefox.desktop"),
+            format!("{entry}Firefox{exec}firefox{tail}"),
+        )
+        .unwrap();
         fs::write(
             root.join("nested").join("Editor.desktop"),
             format!("{entry}Editor{exec}editor{tail}"),
@@ -384,7 +397,11 @@ mod tests {
             deep = deep.join(format!("d{i}"));
         }
         fs::create_dir_all(&deep).unwrap();
-        fs::write(deep.join("TooDeep.desktop"), format!("{entry}TooDeep{exec}deep{tail}")).unwrap();
+        fs::write(
+            deep.join("TooDeep.desktop"),
+            format!("{entry}TooDeep{exec}deep{tail}"),
+        )
+        .unwrap();
 
         let mut found = Vec::new();
         walk(&root, 0, &mut found);
