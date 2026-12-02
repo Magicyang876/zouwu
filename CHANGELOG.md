@@ -3,7 +3,7 @@
 版本号只有一处真相：`Cargo.toml` 的 `[workspace.package] version`。打包脚本（不随仓库发布）
 从那里读，zip 名字跟着变；发版时打 `v<version>` 标签。
 
-## Unreleased
+## 1.0.12 · 2026-12-02
 
 ### 新增
 - **启动器可以挂自定义指令**：`config.toml` 里加一表 `[[launcher.commands]]`，把关键词绑到
@@ -11,6 +11,10 @@
   搜到的程序；回车把这条文本复制进剪贴板并关窗。关键词只认第一个词且必须完全相等
   （`pw` 跑、`pws` 不跑），所以搜程序的手感不变。脚本在单独线程里跑、最多等 1.5 秒，
   卡住的脚本不会把搜索框拖冻（ADR-077）。见 README 的 `[launcher]` 配置示例。
+
+- **启动器移植到 Linux**：程序清单改扫 XDG `.desktop`（用户目录在前，`NoDisplay`/`Hidden`
+  与非 `Application` 不收），启动交给 `sh -c`；KDE 热键补 `SetPresent`（否则登记了不触发），
+  「显示桌面」被订起来、呼出前先退出；托盘菜单也加了入口。
 
 ### 变更
 - **启动器的热键改成开关**：搜索框开着时再按 `Ctrl+Alt+Space` 就是关掉它，和
