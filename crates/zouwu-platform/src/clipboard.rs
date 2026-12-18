@@ -22,6 +22,7 @@ extern "system" {
     fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
     fn GetClipboardData(format: u32) -> *mut c_void;
     fn IsClipboardFormatAvailable(format: u32) -> i32;
+    fn RegisterClipboardFormatW(name: *const u16) -> u32;
     /// 每次剪贴板内容变化，这个计数就 +1。
     ///
     /// 这是**廉价的**变化检测：不用打开剪贴板、不用碰其它进程的锁，
@@ -39,6 +40,15 @@ extern "system" {
 
 /// 把文本放进剪贴板。返回是否成功（失败时调用方该告诉用户，而不是假装成功）。
 pub fn set_text(text: &str) -> bool {
+    set_text_inner(text, false)
+}
+
+/// Mark passwords as excluded from Windows clipboard history and cloud sync.
+pub fn set_secret(text: &str) -> bool {
+    set_text_inner(text, true)
+}
+
+fn set_text_inner(text: &str, secret: bool) -> bool {
     let mut wide: Vec<u16> = text.encode_utf16().collect();
     wide.push(0);
     let bytes = wide.len() * std::mem::size_of::<u16>();
@@ -51,6 +61,31 @@ pub fn set_text(text: &str) -> bool {
         let ok = (|| {
             if EmptyClipboard() == 0 {
                 return false;
+            }
+            if secret {
+                // Windows documents these formats as history/cloud exclusion markers.
+                for name in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
+                    let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+                    let format = RegisterClipboardFormatW(name.as_ptr());
+                    if format == 0 {
+                        return false;
+                    }
+                    let marker = GlobalAlloc(GMEM_MOVEABLE, 4);
+                    if marker.is_null() {
+                        return false;
+                    }
+                    let ptr = GlobalLock(marker) as *mut u32;
+                    if ptr.is_null() {
+                        GlobalFree(marker);
+                        return false;
+                    }
+                    *ptr = 0;
+                    GlobalUnlock(marker);
+                    if SetClipboardData(format, marker).is_null() {
+                        GlobalFree(marker);
+                        return false;
+                    }
+                }
             }
             let mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
             if mem.is_null() {
@@ -77,6 +112,14 @@ pub fn set_text(text: &str) -> bool {
 
 /// 剪贴板里有文本就取出来（打包成"复制失败时的兜底展示"用）。
 pub fn get_text() -> Option<String> {
+    get_text_inner(false)
+}
+
+pub fn get_history_text() -> Option<String> {
+    get_text_inner(true)
+}
+
+fn get_text_inner(skip_private: bool) -> Option<String> {
     unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
             return None;
@@ -85,6 +128,26 @@ pub fn get_text() -> Option<String> {
             return None;
         }
         let out = (|| {
+            if skip_private {
+                let name: Vec<u16> = "CanIncludeInClipboardHistory"
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let format = RegisterClipboardFormatW(name.as_ptr());
+                if format != 0 && IsClipboardFormatAvailable(format) != 0 {
+                    let marker = GetClipboardData(format);
+                    if !marker.is_null() {
+                        let ptr = GlobalLock(marker) as *const u32;
+                        if !ptr.is_null() {
+                            let excluded = *ptr == 0;
+                            GlobalUnlock(marker);
+                            if excluded {
+                                return None;
+                            }
+                        }
+                    }
+                }
+            }
             let handle = GetClipboardData(CF_UNICODETEXT);
             if handle.is_null() {
                 return None;

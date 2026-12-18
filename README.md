@@ -116,6 +116,28 @@ auto-update are **planned, not shipped**. The launcher only sees the Start Menu 
 
 ---
 
+## Bitwarden launcher
+
+Install the official Bitwarden CLI (`bw`), then add this to `%APPDATA%\zouwu\config.toml`:
+
+```toml
+[launcher.bitwarden]
+enabled = true
+keyword = "bw"
+executable = "bw" # or an absolute path to bw.exe
+```
+
+Exit the running Zouwu first (it is single-instance), then in PowerShell run `bw login` once,
+`$env:BW_SESSION = bw unlock --raw`, and launch the installed `zouwu.exe` from that same shell.
+Type `bw github` in the launcher, select a login and press Enter to copy its password.
+The session stays in memory, is not written to configuration, and is not passed to other launched apps.
+If the session expires or the CLI vault is locked, unlock again and restart Zouwu. The CLI session
+is separate from the browser or desktop app. Results may reveal account names and usernames.
+
+Zouwu excludes its private copies from its own clipboard history. On Windows it marks them as excluded
+from Windows clipboard history and cloud sync. Third-party clipboard managers may ignore this marker;
+Wayland has no equivalent universal marker. Passwords remain in the system clipboard until replaced.
+
 ## Install
 
 Download `zouwu-<version>-win64.zip` from [Releases](https://github.com/magicyang876/zouwu/releases)

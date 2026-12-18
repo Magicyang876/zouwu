@@ -14,7 +14,7 @@
 //! | Enter | 打开选中项并关窗 |
 //! | Esc | 先清空搜索；搜索为空时才关闭 |
 
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use tiny_skia::Pixmap;
@@ -48,6 +48,8 @@ const CUSTOM_TIMEOUT: Duration = Duration::from_millis(1500);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Custom,
+    Bitwarden(usize),
+    BitwardenStatus,
     Program(usize),
 }
 
@@ -75,6 +77,7 @@ pub enum Outcome {
     Launch(Program),
     /// 把自定义指令的输出放进剪贴板（宿主负责，UI 层不碰剪贴板）。
     Copy(String),
+    CopySecret(String),
     Close,
 }
 
@@ -88,7 +91,12 @@ pub struct LauncherWindow {
     commands: Vec<CustomCommand>,
     /// 当前查询命中的那条指令跑出来的结果；`None` = 没命中 / 输出为空。
     custom: Option<CustomItem>,
-    /// 选中项在**筛后列表**里的下标（不是 `programs` 下标，也不是屏幕行）。
+    bitwarden: zouwu_core::config::BitwardenCfg,
+    bw_items: Vec<zouwu_platform::bitwarden::Item>,
+    bw_status: Option<String>,
+    bw_loaded: bool,
+    bw_rx: Option<mpsc::Receiver<BwResult>>,
+    bw_password_pending: bool,
     selected: usize,
     scroll: usize,
     hover: Option<usize>,
@@ -109,12 +117,18 @@ pub struct LauncherWindow {
     footer_help: String,
 }
 
+enum BwResult {
+    List(Result<Vec<zouwu_platform::bitwarden::Item>, &'static str>),
+    Password(Result<String, &'static str>),
+}
+
 impl LauncherWindow {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         event_loop: &ActiveEventLoop,
         programs: Vec<Program>,
         commands: Vec<CustomCommand>,
+        bitwarden: zouwu_core::config::BitwardenCfg,
         theme: Theme,
         title: String,
         placeholder: String,
@@ -152,6 +166,12 @@ impl LauncherWindow {
             programs,
             commands,
             custom: None,
+            bitwarden,
+            bw_items: Vec::new(),
+            bw_status: None,
+            bw_loaded: false,
+            bw_rx: None,
+            bw_password_pending: false,
             selected: 0,
             scroll: 0,
             hover: None,
@@ -186,7 +206,11 @@ impl LauncherWindow {
         self.window.is_visible().unwrap_or(true)
     }
 
-    pub fn close(&self) {
+    pub fn close(&mut self) {
+        self.bw_rx = None;
+        self.bw_password_pending = false;
+        self.bw_items.clear();
+        self.bw_loaded = false;
         crate::frame::life("launcher", "hidden", &self.window);
         self.window.set_visible(false);
     }
@@ -199,11 +223,22 @@ impl LauncherWindow {
     }
 
     /// 重新展示（窗口复用，不是重建）。清单每次都重扫：用户可能刚装了个程序。
-    pub fn show(&mut self, programs: Vec<Program>, commands: Vec<CustomCommand>) {
+    pub fn show(
+        &mut self,
+        programs: Vec<Program>,
+        commands: Vec<CustomCommand>,
+        bitwarden: zouwu_core::config::BitwardenCfg,
+    ) {
         self.opened_at = Instant::now();
         self.search.set("");
         self.programs = programs;
         self.commands = commands;
+        self.bitwarden = bitwarden;
+        self.bw_items.clear();
+        self.bw_status = None;
+        self.bw_loaded = false;
+        self.bw_rx = None;
+        self.bw_password_pending = false;
         self.custom = None;
         self.selected = 0;
         self.scroll = 0;
@@ -227,11 +262,72 @@ impl LauncherWindow {
         self.visible().len()
     }
 
+    fn bw_query(&self) -> Option<&str> {
+        if !self.bitwarden.enabled {
+            return None;
+        }
+        let text = self.search.text().trim_start();
+        let mut parts = text.splitn(2, char::is_whitespace);
+        if !parts.next()?.eq_ignore_ascii_case(&self.bitwarden.keyword) {
+            return None;
+        }
+        Some(parts.next().unwrap_or("").trim())
+    }
+
     fn visible(&self) -> Vec<Row> {
-        rows(
+        let mut result = rows(
             zouwu_core::launcher::search(&self.programs, self.search.text()),
             self.custom.is_some(),
-        )
+        );
+        if let Some(query) = self.bw_query() {
+            let mut bw: Vec<Row> = self
+                .bw_items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.matches(query))
+                .map(|(i, _)| Row::Bitwarden(i))
+                .collect();
+            if self.bw_status.is_some() {
+                bw.insert(0, Row::BitwardenStatus);
+            }
+            bw.extend(result);
+            result = bw;
+        }
+        result
+    }
+
+    fn load_bw(&mut self) {
+        if self.bw_query().is_none() || self.bw_loaded {
+            return;
+        }
+        self.bw_loaded = true;
+        self.bw_status = Some("Bitwarden: 正在读取…".into());
+        let exe = self.bitwarden.executable.clone();
+        let window = self.window.clone();
+        let (tx, rx) = mpsc::channel();
+        self.bw_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(BwResult::List(zouwu_platform::bitwarden::list(&exe)));
+            window.request_redraw();
+        });
+    }
+
+    fn receive_bw(&mut self) -> Option<Outcome> {
+        let result = self.bw_rx.as_ref()?.try_recv().ok()?;
+        self.bw_rx = None;
+        self.bw_password_pending = false;
+        match result {
+            BwResult::List(Ok(items)) => {
+                self.bw_items = items;
+                self.bw_status = None;
+            }
+            BwResult::List(Err(err)) | BwResult::Password(Err(err)) => {
+                self.bw_status = Some(err.into())
+            }
+            BwResult::Password(Ok(secret)) => return Some(Outcome::CopySecret(secret)),
+        }
+        self.clamp_selection();
+        None
     }
 
     /// 查询变了就算一次自定义指令：只有关键词**整个词**相等才 spawn。
@@ -307,9 +403,15 @@ impl LauncherWindow {
     }
 
     fn after_query_change(&mut self) {
+        if self.bw_password_pending {
+            self.bw_rx = None;
+            self.bw_password_pending = false;
+            self.bw_status = None;
+        }
         self.selected = 0;
         self.scroll = 0;
         self.refresh_custom();
+        self.load_bw();
         self.update_ime_area();
         self.window.request_redraw();
     }
@@ -422,6 +524,30 @@ impl LauncherWindow {
                 Some(item) => vec![Outcome::Copy(item.text.clone()), Outcome::Close],
                 None => Vec::new(),
             },
+            Some(Row::Bitwarden(index)) => {
+                if self.bw_rx.is_some() {
+                    return Vec::new();
+                }
+                let Some(item) = self.bw_items.get(*index) else {
+                    return Vec::new();
+                };
+                let id = item.id.clone();
+                let exe = self.bitwarden.executable.clone();
+                let window = self.window.clone();
+                let (tx, rx) = mpsc::channel();
+                self.bw_rx = Some(rx);
+                self.bw_password_pending = true;
+                self.bw_status = Some("Bitwarden: 正在复制…".into());
+                std::thread::spawn(move || {
+                    let _ = tx.send(BwResult::Password(zouwu_platform::bitwarden::password(
+                        &exe, &id,
+                    )));
+                    window.request_redraw();
+                });
+                self.window.request_redraw();
+                Vec::new()
+            }
+            Some(Row::BitwardenStatus) => Vec::new(),
             Some(Row::Program(index)) => match self.programs.get(*index) {
                 Some(program) => vec![Outcome::Launch(program.clone()), Outcome::Close],
                 None => Vec::new(),
@@ -476,6 +602,8 @@ impl LauncherWindow {
                 footer: &self.footer_help,
                 empty,
                 custom: self.custom.as_ref(),
+                bw_items: &self.bw_items,
+                bw_status: self.bw_status.as_deref(),
             },
         );
         if let Err(err) = self.presenter.present(pixmap) {
@@ -486,6 +614,9 @@ impl LauncherWindow {
     pub fn window_event(&mut self, event: &WindowEvent) -> Vec<Outcome> {
         match event {
             WindowEvent::RedrawRequested => {
+                if let Some(outcome) = self.receive_bw() {
+                    return vec![outcome, Outcome::Close];
+                }
                 // 第一帧补一次暗色标题栏：DWM 会先按浅色画一帧。
                 if !self.frame_dark {
                     self.frame_dark = true;
@@ -721,6 +852,8 @@ pub struct View<'a> {
     pub empty: &'a str,
     /// 自定义指令的输出（有它才会出现 `Row::Custom` 那一行）。
     pub custom: Option<&'a CustomItem>,
+    pub bw_items: &'a [zouwu_platform::bitwarden::Item],
+    pub bw_status: Option<&'a str>,
 }
 
 /// `visible` 是排好的行：画的是它，选中/滚动也是对它的下标。
@@ -767,6 +900,11 @@ pub fn draw(
                 Some(item) => (item.text.clone(), item.keyword.clone(), true),
                 None => break,
             },
+            Row::Bitwarden(index) => match view.bw_items.get(index) {
+                Some(item) => (item.name.clone(), item.username().to_owned(), true),
+                None => break,
+            },
+            Row::BitwardenStatus => (view.bw_status.unwrap_or("").to_owned(), String::new(), true),
             Row::Program(index) => match programs.get(index) {
                 Some(program) => (program.name.clone(), folder_label(&program.path), false),
                 None => break,
@@ -888,6 +1026,8 @@ mod tests {
                 footer: "",
                 empty: "",
                 custom: Some(&custom),
+                bw_items: &[],
+                bw_status: None,
             },
         );
         assert!(pixmap.pixels().iter().any(|px| px.alpha() != 0));

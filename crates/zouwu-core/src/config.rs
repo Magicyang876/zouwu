@@ -94,6 +94,24 @@ pub struct LauncherCfg {
     /// 会和用户手写的 `[[launcher.commands]]` 撞成 `duplicate key`（实测踩过）。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<crate::launcher::CustomCommand>,
+    pub bitwarden: BitwardenCfg,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BitwardenCfg {
+    pub enabled: bool,
+    pub keyword: String,
+    pub executable: String,
+}
+impl Default for BitwardenCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            keyword: "bw".into(),
+            executable: "bw".into(),
+        }
+    }
 }
 
 impl Default for LauncherCfg {
@@ -103,6 +121,7 @@ impl Default for LauncherCfg {
             hotkey: "Ctrl+Alt+Space".to_string(),
             dirs: Vec::new(),
             commands: Vec::new(),
+            bitwarden: BitwardenCfg::default(),
         }
     }
 }

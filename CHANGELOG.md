@@ -3,6 +3,11 @@
 版本号只有一处真相：`Cargo.toml` 的 `[workspace.package] version`。打包脚本（不随仓库发布）
 从那里读，zip 名字跟着变；发版时打 `v<version>` 标签。
 
+## Unreleased
+
+### 新增
+- 启动器支持 Bitwarden CLI：输入 `bw 搜索词` 检索登录条目，回车私密复制密码。需要从已解锁的 CLI 会话启动驺吾；Windows 排除系统剪贴板历史和云同步，驺吾不记录密码。
+
 ## 1.0.12 · 2026-12-02
 
 ### 新增

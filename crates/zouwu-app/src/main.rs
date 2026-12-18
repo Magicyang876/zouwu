@@ -19,6 +19,7 @@ use std::process::ExitCode;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
+    zouwu_platform::bitwarden::take_session();
     // 日志由 `zouwu_platform::logging` 接管（落盘 + 轮转 + panic hook）。
     //
     // 这里**不能**再装 env_logger：`log::set_logger` 只成功一次，先装 env_logger

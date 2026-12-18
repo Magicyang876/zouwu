@@ -2447,7 +2447,7 @@ impl App {
             return;
         }
         // 图片/文件之类没有统一文本格式：这拍就当没看到，不报错。
-        let Some(text) = zouwu_platform::clipboard::get_text() else {
+        let Some(text) = zouwu_platform::clipboard::get_history_text() else {
             return;
         };
         let now_secs = unix_now();
@@ -2551,13 +2551,14 @@ impl App {
             self.launcher.is_some()
         );
         if let Some(window) = self.launcher.as_mut() {
-            window.show(programs, commands);
+            window.show(programs, commands, self.config.launcher.bitwarden.clone());
             return;
         }
         let window = LauncherWindow::new(
             event_loop,
             programs,
             commands,
+            self.config.launcher.bitwarden.clone(),
             self.theme.clone(),
             self.i18n.t("launcher.title"),
             self.i18n.t("launcher.search"),
@@ -2616,6 +2617,7 @@ impl App {
         let mut close = false;
         let mut launch = None;
         let mut copy = None;
+        let mut secret = None;
         {
             let Some(window) = self.launcher.as_mut() else {
                 return;
@@ -2635,12 +2637,23 @@ impl App {
                         copy = Some(text);
                         close = true;
                     }
+                    LauncherOutcome::CopySecret(text) => {
+                        secret = Some(text);
+                        close = true;
+                    }
                     LauncherOutcome::Close => close = true,
                 }
             }
         }
         if close {
             self.close_launcher();
+        }
+        if let Some(text) = secret {
+            if zouwu_platform::clipboard::set_secret(&text) {
+                self.clipboard_seq = zouwu_platform::clipboard::sequence();
+            } else {
+                log::warn!("launcher: secret clipboard write failed");
+            }
         }
         if let Some(text) = copy {
             // 剪贴板失败也只能记日志：这时候窗已经关了，弹窗去说“没复制到”太吵。

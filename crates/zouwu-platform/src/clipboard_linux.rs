@@ -63,6 +63,10 @@ fn read_selection() -> Option<String> {
 }
 
 /// 读剪贴板文本（当前内容）。
+pub fn get_history_text() -> Option<String> {
+    get_text()
+}
+
 pub fn get_text() -> Option<String> {
     let text = read_selection()?;
     let mut cache = lock_cache();
@@ -74,6 +78,11 @@ pub fn get_text() -> Option<String> {
 }
 
 /// 写剪贴板文本。返回 false 表示没写成功（选区被拒/没有合成器连接）。
+/// Wayland has no standard history exclusion marker; Zouwu skips its own write.
+pub fn set_secret(text: &str) -> bool {
+    set_text(text)
+}
+
 pub fn set_text(text: &str) -> bool {
     let bytes = text.as_bytes().to_vec().into_boxed_slice();
     match Options::new().copy(Source::Bytes(bytes), CopyMime::Text) {

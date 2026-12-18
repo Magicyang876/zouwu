@@ -101,6 +101,8 @@ pub mod altdrag;
 #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 #[path = "altdrag_stub.rs"]
 pub mod altdrag;
+/// 跑一条用户写的命令 / 打开一个程序（自定义气泡球的执行端）。
+pub mod bitwarden;
 pub mod dialogs;
 /// 护眼遮罩（蓝光过滤）：一层点击穿透的暖色窗口。
 #[cfg(target_os = "windows")]
@@ -112,7 +114,6 @@ pub mod eyecare;
 #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 #[path = "eyecare_stub.rs"]
 pub mod eyecare;
-/// 跑一条用户写的命令 / 打开一个程序（自定义气泡球的执行端）。
 pub mod launch;
 /// 本机已安装的程序（启动器的数据源）。
 pub mod programs;

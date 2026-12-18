@@ -21,7 +21,7 @@
 │    skin_menu.rs   右键形象菜单（真窗口，不是 TrackPopupMenu）      │
 │    settings*.rs   设置面板（第二个窗，五页）                       │
 │    history.rs     剪贴板历史窗      linefield.rs  单行编辑控件     │
-│    launcher.rs    启动器窗（搜开始菜单 + 自定义指令，与 history.rs 共用骨架） │
+│    launcher.rs    启动器窗（程序、自定义指令、Bitwarden）          │
 │    present*.rs    呈现后端（分层窗口 / 实验性 wgpu）               │
 │    text.rs icon.rs thumb.rs report.rs watchdog.rs                  │
 ├──────────────────────────────────────────────────────────────────┤
@@ -33,7 +33,7 @@
 │    layer 分层窗口  clipboard 剪贴板  hotkey 全局热键  tray 托盘    │
 │    eyecare 护眼遮罩  altdrag Alt 拖动  screen 截屏  dialogs 对话框 │
 │    text_gdi 文字  assets 内置素材  skinpack .zwskin  install 注册表│
-│    programs 开始菜单扫描（搜本机程序）  launch 跑命令 / 抓输出    │
+│    programs 程序扫描  launch 命令  bitwarden CLI 读取与私密复制   │
 │    logging 日志  single_instance 单实例  autostart 开机启动        │
 ├──────────────────────────────────────────────────────────────────┤
 │  iconres          手写 COFF `.rsrc` 段（gnu 工具链下嵌 exe 图标）  │
