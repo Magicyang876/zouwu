@@ -64,6 +64,12 @@ that only write a log line, that was a deliberate cull.
 - **Clipboard history** (`Ctrl+Alt+V`) — text only, persisted to disk, deduplicated,
   capped at 100 entries. Type to search (space = AND, IME-friendly), `↑`/`↓`/`PgUp`/`PgDn`/wheel
   to navigate, `Enter` to paste, `Delete` to remove.
+- **Translate** (Windows, `Alt+D`) — reads the selection via UI Automation and translates it
+  immediately; unsupported applications require typing or pasting instead. Text containing Han
+  characters defaults to English, other text to Chinese; Japanese and mixed text can be misclassified.
+  Free MyMemory supports English ↔ Chinese, 500 bytes per request, or configure an OpenAI-compatible
+  model. The window uses the Windows interface font and scales with the display DPI.
+  **The source text is sent immediately to the selected service**; do not select secrets.
 - **Program launcher** (`Ctrl+Alt+Space`, or tray → *Launcher…*) — a Flow-Launcher-ish search
   box over the Start Menu: every `.lnk` under both Start Menu roots, ranked by name match then
   path. Type to filter (space = AND), `↑`/`↓` to pick, `Enter` to start it. Rescanned on every
@@ -110,7 +116,7 @@ that only write a log line, that was a deliberate cull.
 
 ### Not there yet
 
-Screenshot & annotation, translation, OCR, color picker, pomodoro, scriptable plugins and
+Screenshot & annotation, OCR, color picker, pomodoro, scriptable plugins and
 auto-update are **planned, not shipped**. The launcher only sees the Start Menu (no portable
 `.exe`, no UWP), and the ring only ever contains features that actually work.
 
@@ -231,6 +237,16 @@ enabled = true
 enabled = true
 limit = 100
 
+# Model translation. The key is read from the named environment variable, never from
+# this file; leave api_key_env = "" for a local model that needs no Authorization.
+[translation]
+enabled = true
+hotkey = "Alt+D"
+service = "mymemory"       # "mymemory" | "model"
+endpoint = "https://api.openai.com/v1/chat/completions"
+model = ""                # required when service = "model"
+api_key_env = "OPENAI_API_KEY"
+
 [launcher]
 enabled = true
 hotkey = "Ctrl+Alt+Space" # no UI row for this one; edit it here
@@ -271,6 +287,10 @@ hotkey = "Ctrl+Alt+E"
 label = "Editor"
 command = "notepad.exe"
 ```
+
+For model translation, provide the full chat completions URL (HTTPS unless local). Set the
+named key environment variable before starting Zouwu; restart the single running instance after
+changing environment variables. Translation configuration changes apply to newly opened windows.
 
 Most of this also has a UI: the settings panel is a second real window (five pages:
 General / Interaction / Appearance / Skins / About) with **no save button** — changes apply

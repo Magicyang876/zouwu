@@ -22,6 +22,8 @@ pub struct Config {
     pub clipboard: ClipboardCfg,
     /// 启动器：一个快捷键 + 搜索框，找本机已安装的程序。
     pub launcher: LauncherCfg,
+    /// 翻译窗口与 OpenAI 兼容模型配置。
+    pub translation: TranslationCfg,
     pub log: LogCfg,
     pub interaction: Interaction,
     pub ring: RingCfg,
@@ -39,11 +41,39 @@ impl Default for Config {
             alt_drag: AltDrag::default(),
             clipboard: ClipboardCfg::default(),
             launcher: LauncherCfg::default(),
+            translation: TranslationCfg::default(),
             log: LogCfg::default(),
             interaction: Interaction::default(),
             ring: RingCfg::default(),
             buddy: BuddyCfg::default(),
             window: WindowCfg::default(),
+        }
+    }
+}
+
+/// 翻译默认使用免费 MyMemory；密钥从环境变量读取，不写入配置文件。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TranslationCfg {
+    pub enabled: bool,
+    pub hotkey: String,
+    /// `mymemory` 或 `model`。
+    pub service: String,
+    /// 完整的 OpenAI 兼容 chat completions 地址。
+    pub endpoint: String,
+    pub model: String,
+    pub api_key_env: String,
+}
+
+impl Default for TranslationCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hotkey: "Alt+D".into(),
+            service: "mymemory".into(),
+            endpoint: "https://api.openai.com/v1/chat/completions".into(),
+            model: String::new(),
+            api_key_env: "OPENAI_API_KEY".into(),
         }
     }
 }
@@ -625,6 +655,9 @@ impl Config {
         if self.launcher != next.launcher {
             out.push(Launcher);
         }
+        if self.translation != next.translation {
+            out.push(Translation);
+        }
         if self.log != next.log {
             out.push(Log);
         }
@@ -669,6 +702,8 @@ pub enum ChangeKind {
     Clipboard,
     /// 启动器的开关与热键
     Launcher,
+    /// 翻译窗口、服务与热键
+    Translation,
     /// 日志级别与落盘策略
     Log,
     /// 悬停延时 / 命中容差 / 收起半径
@@ -694,6 +729,7 @@ impl ChangeKind {
             ChangeKind::AltDrag => "alt_drag",
             ChangeKind::Clipboard => "clipboard",
             ChangeKind::Launcher => "launcher",
+            ChangeKind::Translation => "translation",
             ChangeKind::Log => "log",
             ChangeKind::Interaction => "interaction",
             ChangeKind::Ring => "ring",
@@ -867,6 +903,22 @@ mod tests {
         assert_eq!(cfg.interaction.hover_delay_ms, 0);
         assert_eq!(cfg.interaction.collapse_delay_ms, 250);
         assert_eq!(cfg.window.size, 340.0);
+    }
+
+    #[test]
+    fn translation_defaults_and_reload() {
+        let base = Config::from_toml("").unwrap();
+        assert_eq!(base.translation.hotkey, "Alt+D");
+        assert_eq!(base.translation.service, "mymemory");
+        let next =
+            Config::from_toml("[translation]\nservice = 'model'\nmodel = 'test'\nhotkey = 'Alt+T'")
+                .unwrap();
+        assert_eq!(next.translation.model, "test");
+        assert!(base.diff(&next).contains(&ChangeKind::Translation));
+        assert_eq!(
+            Config::from_toml(&next.to_toml()).unwrap().translation,
+            next.translation
+        );
     }
 
     #[test]

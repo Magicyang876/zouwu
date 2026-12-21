@@ -27,6 +27,8 @@ pub enum Slot {
     RingItem(usize),
     /// 呼出启动器（搜本机程序）。
     Launcher,
+    /// 呼出翻译窗口。
+    Translation,
 }
 
 /// 真正碰系统的那两个动作（`RegisterHotKey` / `UnregisterHotKey`）。

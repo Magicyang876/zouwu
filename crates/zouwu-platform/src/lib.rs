@@ -123,7 +123,12 @@ pub mod screen;
 #[cfg(not(target_os = "windows"))]
 #[path = "screen_stub.rs"]
 pub mod screen;
+#[cfg(target_os = "windows")]
+mod selection_windows;
 pub mod skinpack;
+pub mod translation;
+#[cfg(target_os = "windows")]
+pub mod translation_window;
 
 use std::fs;
 use std::path::{Path, PathBuf};

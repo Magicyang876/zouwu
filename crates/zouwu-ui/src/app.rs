@@ -1269,6 +1269,18 @@ impl App {
         } else {
             registrar.clear(Slot::Launcher);
         }
+        #[cfg(target_os = "windows")]
+        if self.config.translation.enabled {
+            if let Err(err) = apply_hotkey_setting(
+                Slot::Translation,
+                &self.config.translation.hotkey,
+                registrar,
+            ) {
+                log::warn!("translation hotkey skipped: {err}");
+            }
+        } else {
+            registrar.clear(Slot::Translation);
+        }
         // 先放掉已经不存在的那几颗球（删球/减球）占着的键位。
         registrar.retain_ring_items(self.config.ring.items.len());
         for (index, item) in self.config.ring.items.iter().enumerate() {
@@ -1622,6 +1634,10 @@ impl App {
                 Slot::Summon => self.toggle_visible(now),
                 // 启动器要建窗，而建窗得拿到 `&ActiveEventLoop`：只置标志。
                 Slot::Launcher => self.pending_launcher = true,
+                Slot::Translation => {
+                    #[cfg(target_os = "windows")]
+                    zouwu_platform::translation_window::open(self.config.translation.clone());
+                }
                 Slot::RingItem(index) => {
                     // 按配置顺序取第 index 条：关掉的球不占位置，所以这里取的是
                     // **配置里的第几条**，与屏幕上第几颗由 `resolve` 保序对应。
@@ -3209,7 +3225,7 @@ impl App {
 fn touches_hotkeys(kind: ChangeKind) -> bool {
     matches!(
         kind,
-        ChangeKind::Hotkey | ChangeKind::Ring | ChangeKind::Launcher
+        ChangeKind::Hotkey | ChangeKind::Ring | ChangeKind::Launcher | ChangeKind::Translation
     )
 }
 
@@ -3237,7 +3253,7 @@ fn apply_hotkey_setting(
                 // 呼出热键是"救命"通道，写错了必须回退到默认，否则用户打不开小兽。
                 Slot::Summon => Hotkey::default_summon(),
                 // 球的热键是锦上添花：配置写错就干脆不注册，别占一个用户没要的键。
-                Slot::RingItem(_) | Slot::Launcher => {
+                Slot::RingItem(_) | Slot::Launcher | Slot::Translation => {
                     registrar.clear(slot);
                     return Err(format!("hotkey `{raw}` invalid ({err}); not registered"));
                 }

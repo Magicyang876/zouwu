@@ -35,6 +35,8 @@
 │    text_gdi 文字  assets 内置素材  skinpack .zwskin  install 注册表│
 │    programs 程序扫描  launch 命令  bitwarden CLI 读取与私密复制   │
 │    logging 日志  single_instance 单实例  autostart 开机启动        │
+│    translation 翻译请求（MyMemory / OpenAI 兼容）                    │
+│    translation_window 翻译窗（系统字体 / DPI） selection_windows UIA │
 ├──────────────────────────────────────────────────────────────────┤
 │  iconres          手写 COFF `.rsrc` 段（gnu 工具链下嵌 exe 图标）  │
 └──────────────────────────────────────────────────────────────────┘
@@ -205,10 +207,10 @@ scale = 1.67
 真的实现了的：托盘菜单、全局热键、开机自启、剪贴板读写与历史、护眼遮罩
 （每显示器一块 `WS_EX_TRANSPARENT` 遮罩）、Alt 拖动任意窗口、截屏、
 二维码解码（纯 Rust 实现在 `core::qr`，图从截屏来）、
-设置/形象/剪贴板历史三个窗、`.zwskin` 导入导出、`--install` / `--uninstall`
+设置/形象/剪贴板历史/翻译四个窗、`.zwskin` 导入导出、`--install` / `--uninstall`
 （写注册表与开始菜单）。
 
-**没做**：截图标注、翻译、OCR、取色、番茄钟、脚本插件、自动更新。
+**没做**：截图标注、OCR、取色、番茄钟、脚本插件、自动更新。
 README 的「Not there yet」列着同一份清单。
 
 ---

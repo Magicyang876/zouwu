@@ -61,6 +61,10 @@
 - **剪贴板历史**（`Ctrl+Alt+V`）：只存文本，落盘保存，同内容不重复占行，上限 100 条。
   输入即搜索（空格分隔多关键词取「与」，支持中文输入法），
   `↑`/`↓`/`PgUp`/`PgDn`/滚轮翻页，`Enter` 粘贴，`Delete` 删除。
+- **翻译**（Windows，`Alt+D`）：通过 UI Automation 获取选区，获取成功即自动翻译；
+  部分应用不支持读取选区，可手动输入或粘贴。默认有汉字译英文，否则译中文；日文及混合文本可能误判，
+  可在下拉框里指定目标语言。免费 MyMemory 限英↔中、单次 500 字节；也可配置 OpenAI 兼容模型。
+  窗口跟随 Windows 界面字体及显示器 DPI 缩放。**原文会立即发送给所选服务**，不要选择或输入敏感内容。
 - **启动器**（`Ctrl+Alt+Space`，或托盘 →「启动器…」）：搜开始菜单里的所有 `.lnk`，名字优先、
   路径兜底；`↑`/`↓` 选、`Enter` 打开、`Esc` 关。每次开窗重扫，刚装的程序立刻能搜到；
   `[launcher] dirs` 可以再加上自己的工具目录。
@@ -99,7 +103,7 @@
 
 ### 还没做的
 
-截图与标注、翻译、OCR、取色、番茄钟、文本启动器、脚本插件、自动更新都**只是计划，
+截图与标注、OCR、取色、番茄钟、文本启动器、脚本插件、自动更新都**只是计划，
 尚未实现**。环上只放真的能用的东西。
 
 ---
@@ -195,6 +199,15 @@ enabled = true
 enabled = true
 limit = 100
 
+# 模型翻译：service = "model" 时读这一节；密钥只认环境变量名，不写进配置文件
+[translation]
+enabled = true
+hotkey = "Alt+D"
+service = "mymemory"       # "mymemory" | "model"
+endpoint = "https://api.openai.com/v1/chat/completions"
+model = ""                # service="model" 时必填，如 "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"  # 留空 = 不发 Authorization（本机模型）
+
 [interaction]
 hover_delay_ms = 150
 collapse_delay_ms = 250
@@ -219,6 +232,10 @@ hotkey = "Ctrl+Alt+E"
 label = "编辑器"
 command = "notepad.exe"
 ```
+
+翻译模型的 `endpoint` 填完整的 chat completions 地址，非本机服务必须使用 HTTPS。
+若使用密钥，先设置 `api_key_env` 指向的环境变量，再从带有该变量的环境启动驺吾；
+已经运行的驺吾不会自动读取后来设置的环境变量，需要先退出并重新启动。翻译配置保存后在下次开窗时生效。
 
 这些大部分也有界面：设置面板是第二个真窗口（常规 / 交互 / 外观 / 形象 / 关于 五页），
 **没有保存按钮**——改动即时生效并写盘。

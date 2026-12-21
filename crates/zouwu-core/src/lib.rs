@@ -16,6 +16,7 @@ pub mod qr;
 pub mod ring;
 pub mod skin;
 pub mod theme;
+pub mod translation;
 
 pub use action::{ActionItem, Glyph};
 pub use anim::Spring;

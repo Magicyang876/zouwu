@@ -221,6 +221,7 @@ mod kde {
             Slot::Summon => "summon".to_string(),
             Slot::RingItem(index) => format!("ring-{index}"),
             Slot::Launcher => "launcher".to_string(),
+            Slot::Translation => "translation".to_string(),
         }
     }
 
@@ -229,6 +230,7 @@ mod kde {
             Slot::Summon => "Summon".to_string(),
             Slot::RingItem(index) => format!("Ring item {}", index + 1),
             Slot::Launcher => "Launcher".to_string(),
+            Slot::Translation => "Translation".to_string(),
         }
     }
 
