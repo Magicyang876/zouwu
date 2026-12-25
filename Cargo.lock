@@ -1419,7 +1419,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "iconres"
-version = "1.0.13"
+version = "1.0.14"
 
 [[package]]
 name = "icu_collections"
@@ -4684,7 +4684,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zouwu-app"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "iconres",
  "log",
@@ -4695,7 +4695,7 @@ dependencies = [
 
 [[package]]
 name = "zouwu-core"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "fluent",
  "log",
@@ -4709,7 +4709,7 @@ dependencies = [
 
 [[package]]
 name = "zouwu-platform"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "freetype-rs",
  "global-hotkey",
@@ -4734,7 +4734,7 @@ dependencies = [
 
 [[package]]
 name = "zouwu-ui"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytemuck",
  "log",

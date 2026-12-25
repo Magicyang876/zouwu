@@ -124,7 +124,9 @@ pub mod screen;
 #[path = "screen_stub.rs"]
 pub mod screen;
 #[cfg(target_os = "windows")]
-mod selection_windows;
+mod selection_copy_windows;
+#[cfg(target_os = "windows")]
+pub mod selection_windows;
 pub mod skinpack;
 pub mod translation;
 #[cfg(target_os = "windows")]

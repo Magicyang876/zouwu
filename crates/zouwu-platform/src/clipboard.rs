@@ -34,6 +34,7 @@ extern "system" {
 extern "system" {
     fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
     fn GlobalLock(mem: *mut c_void) -> *mut c_void;
+    fn GlobalSize(mem: *mut c_void) -> usize;
     fn GlobalUnlock(mem: *mut c_void) -> i32;
     fn GlobalFree(mem: *mut c_void) -> *mut c_void;
 }
@@ -136,15 +137,17 @@ fn get_text_inner(skip_private: bool) -> Option<String> {
                 let format = RegisterClipboardFormatW(name.as_ptr());
                 if format != 0 && IsClipboardFormatAvailable(format) != 0 {
                     let marker = GetClipboardData(format);
-                    if !marker.is_null() {
-                        let ptr = GlobalLock(marker) as *const u32;
-                        if !ptr.is_null() {
-                            let excluded = *ptr == 0;
-                            GlobalUnlock(marker);
-                            if excluded {
-                                return None;
-                            }
-                        }
+                    if marker.is_null() || GlobalSize(marker) < std::mem::size_of::<u32>() {
+                        return None;
+                    }
+                    let ptr = GlobalLock(marker) as *const u32;
+                    if ptr.is_null() {
+                        return None;
+                    }
+                    let excluded = *ptr == 0;
+                    GlobalUnlock(marker);
+                    if excluded {
+                        return None;
                     }
                 }
             }
@@ -152,23 +155,29 @@ fn get_text_inner(skip_private: bool) -> Option<String> {
             if handle.is_null() {
                 return None;
             }
+            let bytes = GlobalSize(handle);
+            if bytes < std::mem::size_of::<u16>() || bytes > isize::MAX as usize {
+                return None;
+            }
             let src = GlobalLock(handle);
             if src.is_null() {
                 return None;
             }
-            let mut len = 0usize;
-            let units = src as *const u16;
-            while *units.add(len) != 0 {
-                len += 1;
-            }
-            let slice = std::slice::from_raw_parts(units, len);
-            let text = String::from_utf16_lossy(slice);
+            // Ignore a trailing partial UTF-16 unit; never read beyond the allocation.
+            let units =
+                std::slice::from_raw_parts(src as *const u16, bytes / std::mem::size_of::<u16>());
+            let text = decode_terminated_utf16(units);
             GlobalUnlock(handle);
-            Some(text)
+            text
         })();
         CloseClipboard();
         out
     }
+}
+
+fn decode_terminated_utf16(units: &[u16]) -> Option<String> {
+    let end = units.iter().position(|&unit| unit == 0)?;
+    Some(String::from_utf16_lossy(&units[..end]))
 }
 
 /// 剪贴板是全局独占资源：别的程序正开着的时候 `OpenClipboard` 会失败。
@@ -196,9 +205,21 @@ pub fn sequence() -> Option<u32> {
 mod tests {
     use super::*;
 
-    /// 会真的动剪贴板，所以只在有桌面会话时跑；并且跑完要把原内容还原，
-    /// 免得开发者自己复制的东西被测试吃掉。
     #[test]
+    fn terminated_utf16_is_bounded() {
+        assert_eq!(
+            decode_terminated_utf16(&[0x41, 0x4e2d, 0, 0x42]),
+            Some("A中".into())
+        );
+        assert_eq!(decode_terminated_utf16(&[0]), Some(String::new()));
+        assert_eq!(decode_terminated_utf16(&[]), None);
+        assert_eq!(decode_terminated_utf16(&[0x41, 0x42]), None);
+        assert_eq!(decode_terminated_utf16(&[0xd800, 0]), Some("�".into()));
+    }
+
+    /// 会覆盖剪贴板的非文本格式；仅在隔离的桌面会话中手动运行。
+    #[test]
+    #[ignore = "modifies the system clipboard; run only in an isolated session"]
     fn round_trip_restores_the_previous_content() {
         let saved = get_text();
         let probe = "zouwu-clipboard-probe\n第二行 · with unicode ✓";

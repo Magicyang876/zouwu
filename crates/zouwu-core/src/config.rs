@@ -57,7 +57,7 @@ impl Default for Config {
 pub struct TranslationCfg {
     pub enabled: bool,
     pub hotkey: String,
-    /// `mymemory` 或 `model`。
+    /// `mymemory`、`model` 或 `bilibili`。
     pub service: String,
     /// 完整的 OpenAI 兼容 chat completions 地址。
     pub endpoint: String,

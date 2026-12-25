@@ -30,13 +30,13 @@
 │    launcher       启动器检索与排序、自定义指令匹配（纯函数）      │
 ├──────────────────────────────────────────────────────────────────┤
 │  zouwu-platform   平台能力（每个都有 *_stub.rs 的占位实现）        │
-│    layer 分层窗口  clipboard 剪贴板  hotkey 全局热键  tray 托盘    │
-│    eyecare 护眼遮罩  altdrag Alt 拖动  screen 截屏  dialogs 对话框 │
+│    layer 分层窗口  clipboard 剪贴板（限长读取） hotkey 全局热键  tray 托盘 │
+│    eyecare 全屏护眼遮罩（立即重绘） altdrag Alt 拖动  screen 截屏  dialogs 对话框 │
 │    text_gdi 文字  assets 内置素材  skinpack .zwskin  install 注册表│
 │    programs 程序扫描  launch 命令  bitwarden CLI 读取与私密复制   │
 │    logging 日志  single_instance 单实例  autostart 开机启动        │
-│    translation 翻译请求（MyMemory / OpenAI 兼容）                    │
-│    translation_window 翻译窗（系统字体 / DPI） selection_windows UIA │
+│    translation 翻译请求（MyMemory / Bilibili Index-Translate / OpenAI 兼容）                    │
+│    translation_window 原生翻译窗（深色卡片） selection 子进程 UIA / 复制兜底 │
 ├──────────────────────────────────────────────────────────────────┤
 │  iconres          手写 COFF `.rsrc` 段（gnu 工具链下嵌 exe 图标）  │
 └──────────────────────────────────────────────────────────────────┘
@@ -47,6 +47,9 @@
 大部分不需要窗口、不需要显示器。
 
 `iconres` 是个例外：它不依赖任何 crate，只负责把 `.ico` 拼成链接器认得的 COFF 目标文件。
+Bilibili 翻译使用 Index-Translate-9B SSE 流，累计上限 1 MiB，收到 [DONE] 后才向窗口返回最终译文；自定义模型仍使用非流式响应。
+
+默认发布脚本同时校验 dist 与已安装的自启副本；翻译取词在子进程中执行，不记录文本。模拟复制会覆盖剪贴板，不恢复旧内容；读到文本后自动发送给所选翻译服务，原生窗口保持输入焦点并响应 Esc。
 
 ---
 

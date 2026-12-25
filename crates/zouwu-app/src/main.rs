@@ -19,6 +19,16 @@ use std::process::ExitCode;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if let Some(success) =
+        zouwu_platform::selection_windows::helper(&std::env::args().skip(1).collect::<Vec<_>>())
+    {
+        return if success {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     zouwu_platform::bitwarden::take_session();
     // 日志由 `zouwu_platform::logging` 接管（落盘 + 轮转 + panic hook）。
     //
@@ -35,10 +45,11 @@ fn main() -> ExitCode {
     }
 
     log::info!(
-        "zouwu starting {VERSION} (platform={}, config={}, installed={})",
+        "zouwu starting {VERSION} (platform={}, config={}, installed={}, exe={})",
         zouwu_platform::platform_name(),
         zouwu_platform::config_path().display(),
         zouwu_platform::install::is_installed(),
+        std::env::current_exe().unwrap_or_default().display(),
     );
 
     if let Err(err) = zouwu_ui::run() {

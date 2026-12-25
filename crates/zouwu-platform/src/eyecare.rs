@@ -59,6 +59,9 @@ const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_SHOWWINDOW: u32 = 0x0040;
+const RDW_INVALIDATE: u32 = 0x0001;
+const RDW_ERASE: u32 = 0x0004;
+const RDW_UPDATENOW: u32 = 0x0100;
 
 /// 有窗口被显示 / 前台被切换。新冒出来的**置顶**窗口会插到遮罩上方，
 /// 必须立刻把遮罩抬回去，不能等主循环的 3s 体检。
@@ -111,6 +114,7 @@ extern "system" {
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;
     fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> Bool;
     fn SetLayeredWindowAttributes(hwnd: Hwnd, key: u32, alpha: u8, flags: u32) -> Bool;
+    fn RedrawWindow(hwnd: Hwnd, rect: *const c_void, region: *mut c_void, flags: u32) -> Bool;
     fn GetSystemMetrics(index: i32) -> i32;
     fn CreateSolidBrush(color: u32) -> Hbrush;
     fn DeleteObject(obj: *mut c_void) -> Bool;
@@ -352,6 +356,15 @@ pub fn apply(enabled: bool, alpha: u8) -> Result<(), String> {
         }
         // 顺序有讲究：先定不透明度再显示，避免"闪一下全色"。
         place(hwnd);
+        if RedrawWindow(
+            hwnd,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW,
+        ) == 0
+        {
+            return Err("eye care: RedrawWindow failed".to_string());
+        }
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
     st.alpha = alpha;
@@ -401,6 +414,18 @@ mod tests {
         apply(true, 120).expect("create overlay");
         assert!(is_active());
         assert_eq!(alpha(), 120);
+        unsafe {
+            use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+            let hwnd = lock().hwnd as Hwnd;
+            let dc = GetDC(hwnd);
+            assert!(!dc.is_null());
+            let pixel = GetPixel(dc, 10, 10);
+            ReleaseDC(hwnd, dc);
+            assert_eq!(
+                pixel, TINT,
+                "overlay must be painted immediately after apply"
+            );
+        }
         {
             let st = lock();
             assert_ne!(st.hook_foreground, 0, "遮罩活跃时应挂前台钩子");
